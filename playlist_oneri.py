@@ -76,14 +76,14 @@ def find_uri(artist, title):
             return t["uri"], cover, t.get("album", {}).get("name", "")
 
 
-def still_listed(playlist_id):
-    path = "me/playlists?limit=50"
+def find_daily():
+    """Hesaptaki Günün Playlisti'ni ada göre bulur; her cihaz aynısını seçer."""
+    me, ids, path = spotify("me")["id"], [], "me/playlists?limit=50"
     while path:
         page = spotify(path)
-        if any(p and p["id"] == playlist_id for p in page["items"]):
-            return True
+        ids += [p["id"] for p in page["items"] if p and p["name"] == DAILY and p["owner"]["id"] == me]
         path = (page.get("next") or "").replace("https://api.spotify.com/v1/", "")
-    return False
+    return min(ids, default=None)
 
 
 def update_daily(songs):
@@ -97,9 +97,7 @@ def update_daily(songs):
             added.append(song + [match])
     if not uris:
         return []  # yeni şarkı yoksa eski liste korunur
-    if not data["playlist"] or not still_listed(data["playlist"]):
-        data["playlist"] = spotify("me/playlists", {"name": DAILY, "public": False}, "POST")["id"]
-        save_history(data)
+    data["playlist"] = find_daily() or spotify("me/playlists", {"name": DAILY, "public": False}, "POST")["id"]
     spotify(f"playlists/{data['playlist']}/items", {"uris": uris}, "PUT")
     data["used"] += [list(key(c[1], c[2])) for c in added]
     save_history(data)
@@ -246,28 +244,31 @@ def recommend(tracks, limit=30):
 PAGE = """<!doctype html><html lang="tr"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Sıradaki şarkı</title>
 <style>
-:root{color-scheme:dark;--ink:#fff4dc;--hit:#ffb02e;--pink:#ff4f81;--card:rgba(38,20,66,.82);--line:#5b3b8c}
-html{background:#140a26}
-body{color:var(--ink);font:16px/1.5 "Trebuchet MS",sans-serif;max-width:44rem;margin:auto;padding:2rem 1rem}
-body::before{content:"";position:fixed;inset:0;z-index:-2;background:radial-gradient(circle at 10% 0,#5a1f7a,transparent 55%),radial-gradient(circle at 100% 90%,#8a2352,transparent 50%),#140a26}
-.plak{position:fixed;z-index:-1;width:42rem;height:42rem;right:-17rem;bottom:-15rem;border-radius:50%;opacity:.6;
-background:radial-gradient(circle,#140a26 0 .5rem,var(--hit) .55rem 4.5rem,var(--pink) 4.6rem 6.5rem,transparent 6.6rem),
-conic-gradient(transparent 0 30deg,rgba(255,255,255,.22) 55deg,transparent 80deg 210deg,rgba(255,255,255,.16) 235deg,transparent 260deg),
-repeating-radial-gradient(circle,#08060d 0 3px,#24202e 4px 5px);animation:don 6s linear infinite}
+:root{color-scheme:dark;--bg:#1b1b1d;--panel:#242427;--ink:#eae7e0;--mute:#a19e97;--line:#38383c;--acc:#d3a24a}
+html{background:var(--bg)}
+body{color:var(--ink);font:15px/1.5 "Helvetica Neue","Segoe UI",Arial,sans-serif;max-width:38rem;margin:auto;padding:2.5rem 1.25rem;overflow-wrap:anywhere}
+.plak{position:absolute;z-index:-1;top:-5rem;right:0;width:15rem;height:15rem;border-radius:50%;
+background:radial-gradient(circle,var(--bg) 0 4px,transparent 5px),
+linear-gradient(var(--ink),var(--ink)) 50% 41%/2.2rem 2px no-repeat,
+radial-gradient(circle,var(--acc) 0 2.6rem,transparent 2.65rem),
+conic-gradient(transparent 0 40deg,#ffffff0d 60deg,transparent 80deg 220deg,#ffffff0d 240deg,transparent 260deg),
+repeating-radial-gradient(circle,#101011 0 2px,#19191b 3px 4px);animation:don 8s linear infinite}
 @keyframes don{to{transform:rotate(1turn)}}
 @media(prefers-reduced-motion:reduce){.plak{animation:none}}
-h1{font-size:2.8rem;margin:0 0 1.2rem;color:var(--hit);text-shadow:3px 3px 0 var(--pink)}
-a{color:var(--hit)}
-input,button,.btn{font:inherit;padding:.8rem 1.2rem;border-radius:99px}
-input{width:100%;box-sizing:border-box;margin-bottom:.7rem;background:var(--card);color:var(--ink);border:2px solid var(--line)}
-input:focus{outline:0;border-color:var(--hit)}
-button,.btn{background:linear-gradient(90deg,var(--hit),var(--pink));color:#1c0b24;font-weight:bold;border:0;display:inline-block;cursor:pointer;text-decoration:none}
-ul{list-style:none;padding:0}
-li{display:flex;gap:1rem;align-items:center;padding:.7rem;margin-bottom:.7rem;background:var(--card);border:1px solid var(--line);border-radius:14px;transition:transform .15s}
-li:hover{border-color:var(--hit);transform:translateX(4px)}li div{min-width:0}
-img,.nocover{width:88px;height:88px;border-radius:10px;flex:none;object-fit:cover}
-.nocover{display:grid;place-items:center;border:1px solid var(--line);font-size:2rem}
-li a{font-size:1.15rem;font-weight:bold;text-decoration:none}b,small{display:block}b{font-weight:normal;color:var(--pink)}small{opacity:.75}
+h1{font-size:1.9rem;letter-spacing:-.02em;margin:5rem 0 1.5rem;padding-bottom:1rem;border-bottom:1px solid var(--line)}
+a{color:var(--acc)}
+input,button,.btn{font:inherit;box-sizing:border-box;padding:.7rem .9rem;border-radius:6px;margin-bottom:.6rem}
+input{display:block;width:100%;background:var(--panel);color:var(--ink);border:1px solid var(--line)}
+input:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button,.btn{background:var(--acc);color:var(--bg);border:0;font-weight:600;cursor:pointer;display:inline-block;text-decoration:none}
+button:disabled{opacity:.5}[hidden]{display:none}
+ul{list-style:none;padding:0;border-top:1px solid var(--line)}
+li{display:flex;gap:.9rem;align-items:center;padding:.75rem 0;background:var(--bg);border-bottom:1px solid var(--line)}
+li div{min-width:0}
+img,.nocover{width:64px;height:64px;border-radius:3px;flex:none;object-fit:cover}
+.nocover{display:grid;place-items:center;background:var(--panel)}
+li a{color:var(--ink);font-weight:600;text-decoration:none}li a:hover{color:var(--acc);text-decoration:underline}
+b,small{display:block}b{font-weight:400}small{color:var(--mute);font-size:.82rem}code{user-select:all}
 </style><div class="plak" aria-hidden="true"></div><h1>Sıradaki şarkı</h1>__BODY__<p><a href="/telefon">Telefondan bağlan</a> · <a href="/ayarlar">Anahtarları değiştir</a></p></html>"""
 
 FORM = """<form action="/oner" onsubmit="this.lastElementChild.textContent='Aranıyor, 1-2 dakika sürebilir…'">
