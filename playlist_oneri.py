@@ -71,7 +71,9 @@ def find_uri(artist, title):
     q = urllib.parse.urlencode({"q": f"{title} {artist}", "type": "track", "limit": 5})
     for t in spotify("search?" + q)["tracks"]["items"]:
         if plain(t["artists"][0]["name"]) == plain(artist) and plain(key(artist, t["name"])[1]) == plain(key(artist, title)[1]):
-            return t["uri"]
+            images = t.get("album", {}).get("images") or []
+            cover = images[min(1, len(images) - 1)]["url"] if images else ""
+            return t["uri"], cover, t.get("album", {}).get("name", "")
 
 
 def still_listed(playlist_id):
@@ -89,10 +91,10 @@ def update_daily(songs):
     data = load_history()
     uris, added = [], []
     for song in songs:
-        uri = find_uri(song[1], song[2])
-        if uri:
-            uris.append(uri)
-            added.append(song)
+        match = find_uri(song[1], song[2])
+        if match:
+            uris.append(match[0])
+            added.append(song + [match])
     if not uris:
         return []  # yeni şarkı yoksa eski liste korunur
     if not data["playlist"] or not still_listed(data["playlist"]):
@@ -102,6 +104,39 @@ def update_daily(songs):
     data["used"] += [list(key(c[1], c[2])) for c in added]
     save_history(data)
     return added
+
+
+SESSION = os.path.join(os.path.expanduser("~"), ".playlist_oneri_oturum.json")
+
+
+def keep_token(token, old_refresh=None):
+    """Erişim anahtarını bellekte, yenileme anahtarını diskte tutar."""
+    AUTH["token"] = token["access_token"]
+    AUTH["expires"] = time.time() + token.get("expires_in", 3600) - 300
+    refresh = token.get("refresh_token") or old_refresh
+    if refresh:
+        with open(SESSION, "w", encoding="utf-8") as f:
+            json.dump({"client_id": SPOTIFY_CLIENT_ID, "refresh": refresh}, f)
+
+
+def restore_session():
+    if AUTH.get("expires", 0) > time.time() and "token" in AUTH:
+        return
+    AUTH.pop("token", None)
+    try:
+        with open(SESSION, encoding="utf-8") as f:
+            saved = json.load(f)
+    except (OSError, ValueError):
+        return
+    if saved.get("client_id") != SPOTIFY_CLIENT_ID:
+        return
+    try:
+        keep_token(get_json("https://accounts.spotify.com/api/token", {
+            "grant_type": "refresh_token", "refresh_token": saved["refresh"],
+            "client_id": SPOTIFY_CLIENT_ID}), saved["refresh"])
+    except urllib.error.HTTPError as err:
+        if err.code == 400:  # anahtar artık geçersiz, yeniden giriş gerekir
+            os.remove(SESSION)
 
 
 def read_playlist(link):
@@ -211,15 +246,29 @@ def recommend(tracks, limit=30):
 PAGE = """<!doctype html><html lang="tr"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Sıradaki şarkı</title>
 <style>
-:root{color-scheme:light dark;--bg:#eef0fb;--ink:#1b1d3a;--line:#c5c9e8;--hit:#3d35c4;--on:#fff}
-@media(prefers-color-scheme:dark){:root{--bg:#15162b;--ink:#e8e9fa;--line:#34365c;--hit:#a9a3ff;--on:#15162b}}
-body{background:var(--bg);color:var(--ink);font:16px/1.5 "Trebuchet MS",sans-serif;max-width:44rem;margin:auto;padding:2rem 1rem}
-h1{font-size:2.6rem;margin:0 0 1rem}a{color:var(--hit)}
-input,button,.btn{font:inherit;padding:.7rem 1rem;border-radius:8px;border:1px solid var(--line)}
-input{width:100%;box-sizing:border-box;margin-bottom:.6rem}
-button,.btn{background:var(--hit);color:var(--on);border:0;display:inline-block;cursor:pointer}
-li{padding:.8rem 0;border-bottom:1px solid var(--line)}small{display:block;opacity:.8}
-</style><h1>Sıradaki şarkı</h1>__BODY__<p><a href="/ayarlar">Anahtarları değiştir</a></p></html>"""
+:root{color-scheme:dark;--ink:#fff4dc;--hit:#ffb02e;--pink:#ff4f81;--card:rgba(38,20,66,.82);--line:#5b3b8c}
+html{background:#140a26}
+body{color:var(--ink);font:16px/1.5 "Trebuchet MS",sans-serif;max-width:44rem;margin:auto;padding:2rem 1rem}
+body::before{content:"";position:fixed;inset:0;z-index:-2;background:radial-gradient(circle at 10% 0,#5a1f7a,transparent 55%),radial-gradient(circle at 100% 90%,#8a2352,transparent 50%),#140a26}
+.plak{position:fixed;z-index:-1;width:42rem;height:42rem;right:-17rem;bottom:-15rem;border-radius:50%;opacity:.6;
+background:radial-gradient(circle,#140a26 0 .5rem,var(--hit) .55rem 4.5rem,var(--pink) 4.6rem 6.5rem,transparent 6.6rem),
+conic-gradient(transparent 0 30deg,rgba(255,255,255,.22) 55deg,transparent 80deg 210deg,rgba(255,255,255,.16) 235deg,transparent 260deg),
+repeating-radial-gradient(circle,#08060d 0 3px,#24202e 4px 5px);animation:don 6s linear infinite}
+@keyframes don{to{transform:rotate(1turn)}}
+@media(prefers-reduced-motion:reduce){.plak{animation:none}}
+h1{font-size:2.8rem;margin:0 0 1.2rem;color:var(--hit);text-shadow:3px 3px 0 var(--pink)}
+a{color:var(--hit)}
+input,button,.btn{font:inherit;padding:.8rem 1.2rem;border-radius:99px}
+input{width:100%;box-sizing:border-box;margin-bottom:.7rem;background:var(--card);color:var(--ink);border:2px solid var(--line)}
+input:focus{outline:0;border-color:var(--hit)}
+button,.btn{background:linear-gradient(90deg,var(--hit),var(--pink));color:#1c0b24;font-weight:bold;border:0;display:inline-block;cursor:pointer;text-decoration:none}
+ul{list-style:none;padding:0}
+li{display:flex;gap:1rem;align-items:center;padding:.7rem;margin-bottom:.7rem;background:var(--card);border:1px solid var(--line);border-radius:14px;transition:transform .15s}
+li:hover{border-color:var(--hit);transform:translateX(4px)}li div{min-width:0}
+img,.nocover{width:88px;height:88px;border-radius:10px;flex:none;object-fit:cover}
+.nocover{display:grid;place-items:center;border:1px solid var(--line);font-size:2rem}
+li a{font-size:1.15rem;font-weight:bold;text-decoration:none}b,small{display:block}b{font-weight:normal;color:var(--pink)}small{opacity:.75}
+</style><div class="plak" aria-hidden="true"></div><h1>Sıradaki şarkı</h1>__BODY__<p><a href="/telefon">Telefondan bağlan</a> · <a href="/ayarlar">Anahtarları değiştir</a></p></html>"""
 
 FORM = """<form action="/oner" onsubmit="this.lastElementChild.textContent='Aranıyor, 1-2 dakika sürebilir…'">
 <input name="link" required placeholder="https://open.spotify.com/playlist/..." aria-label="Playlist linki">
@@ -250,8 +299,9 @@ class Handler(BaseHTTPRequestHandler):
                 token = get_json("https://accounts.spotify.com/api/token", {
                     "grant_type": "authorization_code", "code": q["code"], "redirect_uri": REDIRECT,
                     "client_id": SPOTIFY_CLIENT_ID, "code_verifier": AUTH["verifier"]})
-                AUTH["token"] = token["access_token"]
+                keep_token(token)
                 return self.redirect("/")
+            restore_session()
             if "token" not in AUTH:
                 return self.send_page('<p><a class="btn" href="/giris">Spotify ile giriş yap</a></p>')
             if url.path != "/oner":
@@ -261,11 +311,12 @@ class Handler(BaseHTTPRequestHandler):
             songs = update_daily(songs)
             e = html.escape
             items = "".join(
-                f'<li><a target="_blank" href="https://open.spotify.com/search/{urllib.parse.quote(a + " " + t, safe="")}">'
-                f'{e(t)}</a>, {e(a)}<small>{e(why)}. {e(", ".join(tg))}</small></li>'
-                for _, a, t, why, tg in songs)
+                f'<li>{f"""<img src="{e(cover)}" alt="{e(album)} albüm kapağı">""" if cover else "<span class=nocover>♪</span>"}'
+                f'<div><a target="_blank" href="https://open.spotify.com/track/{uri.split(":")[-1]}">{e(t)}</a>'
+                f'<b>{e(a)}</b><small>{e(album)}</small><small>{e(why)}. {e(", ".join(tg))}</small></div></li>'
+                for _, a, t, why, tg, (uri, cover, album) in songs)
             self.send_page(f"{FORM}<p>{len(tracks)} şarkı incelendi, {len(songs)} yeni şarkı {DAILY} listesine yazıldı. Öne çıkan tarzlar: {e(', '.join(style))}</p>"
-                           f"<ol>{items or '<li>Yeni şarkı bulunamadı, Günün Playlisti değiştirilmedi.</li>'}</ol>")
+                           f"<ul>{items or '<li>Yeni şarkı bulunamadı, Günün Playlisti değiştirilmedi.</li>'}</ul>")
         except urllib.error.HTTPError as err:
             if err.code == 401:
                 AUTH.pop("token", None)
