@@ -3,7 +3,7 @@ Spotify playlistine bakıp yeni şarkılar öneren ve "Günün Playlisti"ne yaza
 
 ## İndir
 - **Windows:** [PlaylistOneri.exe dosyasını indir](../../releases/latest/download/PlaylistOneri.exe)
-- **Telefon:** [Uygulamayı aç](https://KULLANICI.github.io/DEPO/) ve ana ekrana ekle
+- **Telefon:** [Uygulamayı aç](https://a-sekercioglu.github.io/sarki-oneri/) ve ana ekrana ekle
   (Android: "Uygulamayı telefona kur" düğmesi, iPhone: Safari → Paylaş → Ana Ekrana Ekle)
 
 ## İlk kurulum
