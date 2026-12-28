@@ -1,0 +1,20 @@
+name: Exe olustur
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: pyinstaller --onefile --windowed --icon gitar.ico --name PlaylistOneri app.py
+      - run: gh release create "v${{ github.run_number }}" dist/PlaylistOneri.exe --title "Surum ${{ github.run_number }}" --notes "Windows uygulamasi"
+        env:
+          GH_TOKEN: ${{ github.token }}
